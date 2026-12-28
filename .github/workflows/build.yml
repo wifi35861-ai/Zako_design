@@ -1,1 +1,182 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Create project
+        run: |
+          mkdir -p app/src/main/java app/src/main/assets app/src/main/res/drawable
+          cat > settings.gradle <<'EOF_F'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF_F
+          cat > app/build.gradle <<'EOF_F'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+              namespace 'com.nakhsh.app'
+              compileSdk 34
+              defaultConfig { applicationId 'com.nakhsh.app'; minSdk 29; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF_F
+          cat > app/src/main/AndroidManifest.xml <<'EOF_F'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="نەخشساز" android:icon="@drawable/logo">
+                  <activity android:name=".MainActivity" android:exported="true"
+                      android:windowSoftInputMode="adjustResize"
+                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_F
+          cat > app/src/main/res/drawable/logo.xml <<'EOF_F'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+              <path android:fillColor="#251D33" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#F0A6CA" android:pathData="M54,54C30,40 40,10 54,14C68,10 78,40 54,54C68,30 98,40 94,54C98,68 68,78 54,54C78,68 68,98 54,94C40,98 30,68 54,54C40,78 10,68 14,54C10,40 40,30 54,54Z" />
+              <path android:fillColor="#FFD166" android:pathData="M44,54a10,10 0,1 0,20 0a10,10 0,1 0,-20 0z" />
+          </vector>
+          EOF_F
+          cat > app/src/main/java/MainActivity.java <<'EOF_F'
+          package com.nakhsh.app;
+          import android.app.Activity;
+          import android.content.*;
+          import android.net.Uri;
+          import android.os.*;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.*;
+          import android.widget.Toast;
+          import java.io.*;
 
+          public class MainActivity extends Activity {
+              private ValueCallback<Uri[]> picker;
+              @Override
+              protected void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  WebView web = new WebView(this);
+                  setContentView(web);
+                  web.getSettings().setJavaScriptEnabled(true);
+                  web.getSettings().setDomStorageEnabled(true);
+                  web.addJavascriptInterface(this, "Android");
+                  web.setWebChromeClient(new WebChromeClient() {
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                          picker = cb;
+                          startActivityForResult(p.createIntent(), 1);
+                          return true;
+                      }
+                  });
+                  try (InputStream in = getAssets().open("index.html")) {
+                      ByteArrayOutputStream out = new ByteArrayOutputStream();
+                      byte[] buf = new byte[8192];
+                      int n;
+                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                      web.loadDataWithBaseURL("https://nakhsh.local/", out.toString("UTF-8"), "text/html", "UTF-8", null);
+                  } catch (IOException e) { throw new RuntimeException(e); }
+              }
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  if (picker != null) picker.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
+                  picker = null;
+              }
+              @JavascriptInterface
+              public void save(String name, String base64) {
+                  String msg = "لە Downloads پاشەکەوت کرا: " + name;
+                  try {
+                      ContentValues v = new ContentValues();
+                      v.put(MediaStore.Downloads.DISPLAY_NAME, name);
+                      v.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+                      Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                      try (OutputStream out = getContentResolver().openOutputStream(uri)) {
+                          out.write(Base64.decode(base64, Base64.DEFAULT));
+                      }
+                  } catch (Exception e) { msg = "پاشەکەوت نەکرا: " + e.getMessage(); }
+                  final String text = msg;
+                  runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
+              }
+          }
+          EOF_F
+          cat > app/src/main/assets/index.html <<'EOF_F'
+          <!doctype html><html lang="ckb" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+          <style>:root{--a:#c2458b}body{font-family:sans-serif;background:linear-gradient(160deg,#1b1030,#0f0b18);min-height:100vh;color:#fff;margin:0;padding:14px 14px 90px}
+          header{text-align:center;padding:18px;border-radius:22px;background:linear-gradient(135deg,var(--a),#5b3a9e);margin-bottom:14px;font-size:24px;font-weight:bold}
+          .c{background:#ffffff12;border:1px solid #ffffff1f;border-radius:18px;padding:14px;margin-bottom:12px}
+          input,select,textarea,button{width:100%;box-sizing:border-box;padding:13px;margin:6px 0;border-radius:12px;border:0;font-size:15px}
+          input,select,textarea{background:#fff;color:#111}button{background:var(--a);color:#fff;font-weight:bold}
+          canvas{width:100%;background:#fff;border-radius:14px}#out{white-space:pre-wrap;line-height:1.7}
+          section{display:none}section.on{display:block}
+          nav{position:fixed;bottom:0;left:0;right:0;display:flex;gap:8px;padding:8px 12px;background:#140e22}nav button{background:#ffffff14;margin:0}nav button.on{background:var(--a)}</style>
+          <header>✿ نەخشساز</header>
+          <section id="s0" class="on"><div class="c">📷 وێنە هەڵبژێرە (پاشبنەمای سپی باشترە)<input type="file" id="file" accept="image/*">
+          پانی نەخش (mm)<input type="number" id="w">
+          ژمارەی ڕەنگ<select id="n"><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+          <div class="c"><canvas id="cv" width="400" height="400"></canvas>
+          <button onclick="make()">🧵 دروستکردنی تەقەڵ</button><div id="info"></div>
+          <button onclick="save()">⬇️ داونلۆدی DST</button></div></section>
+          <section id="s1"><div class="c">🤖 یارمەتیدەری AI
+          <textarea id="q" rows="4" placeholder="پرسیار بکە، یان: نەخشی گوڵێک بۆ یەخەی کراس دروست بکە"></textarea>
+          <button onclick="ask()">ناردن</button><div id="out"></div></div></section>
+          <section id="s2"><div class="c">⚙️ ڕێکخستن
+          <div>ڕەنگی ئەپ<select id="col"><option value="#c2458b">پەمەیی</option><option value="#7c4dff">مۆر</option><option value="#0f9d8a">سەوز</option><option value="#b8860b">زێڕین</option></select></div>
+          <div>پانی بنەڕەتی (mm)<input type="number" id="dw"></div>
+          <div>چڕیی تەقەڵ<select id="den"><option value="3">چڕ (0.3mm)</option><option value="4">ئاسایی (0.4mm)</option><option value="5">کەم (0.5mm)</option></select></div>
+          <div>Underlay (تەقەڵی ژێرەوە)<select id="und"><option value="1">چالاک</option><option value="0">ناچالاک</option></select></div>
+          <div>Anthropic API key<input id="key" type="password"></div>
+          <button onclick="keep()">پاشەکەوتکردن</button><div id="ok"></div></div></section>
+          <nav><button class="on" onclick="tab(0)">🎨 نەخش</button><button onclick="tab(1)">🤖 AI</button><button onclick="tab(2)">⚙️ ڕێکخستن</button></nav>
+          <script>
+          const $=id=>document.getElementById(id),cv=$('cv'),g=cv.getContext('2d');let dst=null,loaded=false;
+          const cfg=Object.assign({col:'#c2458b',dw:'100',den:'4',und:'1'},JSON.parse(localStorage.getItem('cfg')||'{}'));
+          function apply(){for(const k in cfg)$(k).value=cfg[k];$('w').value=cfg.dw;document.documentElement.style.setProperty('--a',cfg.col)}
+          function keep(){for(const k in cfg)cfg[k]=$(k).value;localStorage.setItem('cfg',JSON.stringify(cfg));localStorage.setItem('k',$('key').value.trim());apply();$('ok').textContent='✅ پاشەکەوت کرا'}
+          function tab(i){[0,1,2].forEach(j=>{$('s'+j).classList.toggle('on',i==j);document.querySelectorAll('nav button')[j].classList.toggle('on',i==j)})}
+          apply();
+          function show(src){const im=new Image();im.onload=()=>{const k=400/Math.max(im.width,im.height);cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);
+          g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.drawImage(im,0,0,cv.width,cv.height);loaded=true;dst=null};im.src=src}
+          $('file').onchange=e=>{if(e.target.files[0])show(URL.createObjectURL(e.target.files[0]))};
+          function classify(d,n){const px=[],lab=new Int8Array(d.length/4).fill(-1);
+          for(let i=0;i<lab.length;i++){const p=[d[i*4],d[i*4+1],d[i*4+2]];if(Math.min(...p)<225)px.push([i,p])}
+          if(!px.length)return{lab,cen:[]};const dist=(a,b)=>(a[0]-b[0])**2+(a[1]-b[1])**2+(a[2]-b[2])**2;
+          let cen=[px[0][1]];while(cen.length<n){let far=px[0][1],m=0;for(const[,p]of px){const x=Math.min(...cen.map(c=>dist(p,c)));if(x>m){m=x;far=p}}cen.push(far)}
+          for(let t=0;t<6;t++){const s=cen.map(()=>[0,0,0,0]);for(const[i,p]of px){let b=0;cen.forEach((c,j)=>{if(dist(p,c)<dist(p,cen[b]))b=j});lab[i]=b;s[b][0]+=p[0];s[b][1]+=p[1];s[b][2]+=p[2];s[b][3]++}
+          cen=s.map((v,j)=>v[3]?[v[0]/v[3],v[1]/v[3],v[2]/v[3]]:cen[j])}return{lab,cen}}
+          /* units are 0.1 mm */
+          function digitize(lab,W,H,n,mm,sp=4,und=true){const s=mm*10/W,out=[];let x=0,y=0,used=0;
+          const go=(tx,ty,type)=>{tx=Math.round(tx);ty=Math.round(ty);const k=Math.max(1,Math.ceil(Math.max(Math.abs(tx-x),Math.abs(ty-y))/(type?100:35)));const sx=x,sy=y;
+          for(let i=1;i<=k;i++){const nx=Math.round(sx+(tx-sx)*i/k),ny=Math.round(sy+(ty-sy)*i/k);out.push([nx-x,ny-y,type,nx,ny]);x=nx;y=ny}};
+          function fill(c,sp,vert,comp){const A=vert?W:H,B=vert?H:W;let flip=false;
+          for(let a=sp/2;a<A*s;a+=sp){const pa=Math.floor(a/s),runs=[];let st=-1;
+          for(let b=0;b<=B;b++){const on=b<B&&lab[vert?b*W+pa:pa*W+b]===c;if(on&&st<0)st=b;if(!on&&st>=0){runs.push([st*s-comp,b*s+comp]);st=-1}}
+          if(flip)runs.reverse();for(let[p,q]of runs){if(flip)[p,q]=[q,p];const P=vert?[a,p]:[p,a],Q=vert?[a,q]:[q,a];go(P[0],P[1],1);go(Q[0],Q[1],0)}flip=!flip}}
+          for(let c=0;c<n;c++){if(!lab.includes(c))continue;if(used++)out.push([0,0,2,x,y]);if(und)fill(c,20,true,-3);fill(c,sp,false,2)}
+          return out}
+          function rec(dx,dy,type){if(type==2)return[0,0,195];let y=-dy,x=dx,b=[0,0,type==1?131:3];
+          const t=[[81,2,4,8,32,16],[27,1,4,8,32,16],[9,0,4,8,32,16],[3,1,1,2,128,64],[1,0,1,2,128,64]];
+          for(const[v,i,xp,xn,yp,yn]of t){const h=Math.floor(v/2);if(x>h){b[i]|=xp;x-=v}else if(x<-h){b[i]|=xn;x+=v}
+          if(y>h){b[i]|=yp;y-=v}else if(y<-h){b[i]|=yn;y+=v}}return b}
+          function encode(st){const q=st.filter(a=>a[2]==0),xs=q.map(a=>a[3]),ys=q.map(a=>a[4]);let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+          for(const v of xs){x0=Math.min(x0,v);x1=Math.max(x1,v)}for(const v of ys){y0=Math.min(y0,v);y1=Math.max(y1,v)}
+          const cx=Math.round((x0+x1)/2),cy=Math.round((y0+y1)/2);
+          /* start at the design centre */
+          const f=st.findIndex(a=>a[2]==0),all=[];let dx=st[f][3]-st[f][0]-cx,dy=st[f][4]-st[f][1]-cy;
+          while(dx||dy){const a=Math.max(-100,Math.min(100,dx)),b=Math.max(-100,Math.min(100,dy));all.push([a,b,1]);dx-=a;dy-=b}all.push(...st.slice(f));
+          const p=(v,n)=>String(v).padStart(n);
+          const h=`LA:${'NAKHSH'.padEnd(16)}\rST:${p(all.length,7)}\rCO:${p(st.filter(a=>a[2]==2).length,3)}\r+X:${p(x1-cx,5)}\r-X:${p(cx-x0,5)}\r+Y:${p(cy-y0,5)}\r-Y:${p(y1-cy,5)}\rAX:+    0\rAY:+    0\rMX:+    0\rMY:+    0\rPD:******\r\x1a`;
+          const u=new Uint8Array(512+all.length*3+3).fill(32,0,512);for(let i=0;i<h.length;i++)u[i]=h.charCodeAt(i);
+          all.forEach((a,i)=>u.set(rec(a[0],a[1],a[2]),512+i*3));u.set([0,0,243],512+all.length*3);return u}
+          function make(){if(!loaded)return $('info').textContent='سەرەتا وێنەیەک هەڵبژێرە';
+          const W=cv.width,H=cv.height,mm=Math.min(300,Math.max(20,+$('w').value||100)),n=+$('n').value;
+          const
