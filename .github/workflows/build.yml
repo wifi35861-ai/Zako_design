@@ -179,4 +179,25 @@ jobs:
           all.forEach((a,i)=>u.set(rec(a[0],a[1],a[2]),512+i*3));u.set([0,0,243],512+all.length*3);return u}
           function make(){if(!loaded)return $('info').textContent='سەرەتا وێنەیەک هەڵبژێرە';
           const W=cv.width,H=cv.height,mm=Math.min(300,Math.max(20,+$('w').value||100)),n=+$('n').value;
-          const
+          const{lab,cen}=classify(g.getImageData(0,0,W,H).data,n);const st=digitize(lab,W,H,cen.length,mm,+cfg.den,cfg.und=='1');
+          if(!st.length)return $('info').textContent='هیچ نەخشێک نەدۆزرایەوە';dst=encode(st);
+          g.fillStyle='#fff';g.fillRect(0,0,W,H);const k=W/(mm*10);let c=0;g.lineWidth=.7;
+          for(const[dx,dy,t,x,y]of st){if(t==2){c++;continue}if(t==0){g.strokeStyle=`rgb(${cen.filter((_,j)=>lab.includes(j))[c]})`;g.beginPath();g.moveTo((x-dx)*k,(y-dy)*k);g.lineTo(x*k,y*k);g.stroke()}}
+          loaded=false;$('info').textContent='تەقەڵ: '+st.length+' | بۆ گۆڕینی ڕێکخستن وێنەکە دووبارە هەڵبژێرە'}
+          function save(){if(!dst)return $('info').textContent='سەرەتا تەقەڵەکان دروست بکە';let s='';for(const b of dst)s+=String.fromCharCode(b);
+          Android.save('nakhsh_'+Date.now()+'.dst',btoa(s))}
+          $('key').value=localStorage.getItem('k')||'';
+          async function ask(){const key=$('key').value.trim();if(!key)return $('out').textContent='سەرەتا لە ڕێکخستن API key دابنێ';$('out').textContent='...';
+          try{const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},
+          body:JSON.stringify({model:'claude-sonnet-5-6',max_tokens:8000,system:'You help with machine embroidery, especially for womens clothing. Answer in Central Kurdish. If asked to create a design, reply with only one SVG (xmlns, width=400, height=400), white background, at most 4 flat solid colours, bold shapes, no thin lines, gradients or text.',messages:[{role:'user',content:$('q').value}]})});
+          const j=await r.json();if(!r.ok)throw Error(j.error.message);const t=j.content.filter(c=>c.type=='text').map(c=>c.text).join('');
+          const m=t.match(/<svg[\s\S]*<\/svg>/);if(m){show('data:image/svg+xml;charset=utf-8,'+encodeURIComponent(m[0]));tab(0);$('out').textContent='نەخشەکە لە سەرەوە دانرا'}else $('out').textContent=t}
+          catch(e){$('out').textContent='هەڵە: '+e.message}}
+          </script></html>
+          EOF_F
+      - name: Build
+        run: gradle :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nakhsh-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
